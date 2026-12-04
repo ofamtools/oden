@@ -470,6 +470,27 @@ documented machine endpoints retain stable structured output. Oden does not
 parse arbitrary handlers' or external processes' flags. Ochazuke's existing
 `--json OBJECT` input protocol is unchanged.
 
+**Output.** A command prints its result through one path,
+`Print(w, parsed, value, View{...})` (or `Ctx.Print`): readable text by
+default, the value as JSON with `--json` or `--format json`. Every command
+that parses its flags with `Ctx.Parse` or `ParseFlags` takes `--format
+json|table`, `--json` and `--columns C,...` (`--columns all`) unless it
+declares a flag of that name itself. The text form is `WriteText`: a list of
+objects is a table (`WriteTable`) of `View.Columns`, or of every key the rows
+have; one object is aligned `key  value` lines, with nested objects as dotted
+keys and nested lists of objects as titled tables after them; nothing is
+left out (a nested cell prints as compact JSON, a multi-line value keeps its
+lines). `View.Line` is a write's one-line confirmation; `View.Text` builds a
+projection text renders instead of the JSON value (called only for text);
+`View.JSON` is the encoder `--json` uses (nil is `WriteJSON`), so a bin keeps
+its JSON byte for byte.
+
+The default is data: `App.Format` (`FormatTable` unless `WithFormat` sets
+it), which `New` takes from `$ODEN_FORMAT` when that is set, so a user can
+make JSON their default; `Child` and `Ctx.Parse` inherit it; an unknown value
+falls back to `DefaultFormat` (`table`). The machine builtins below keep
+their JSON: they are protocols other bins read.
+
 **Categories.** Audience and domain category are independent. Set
 `Command.Category` for inline commands, or use
 `WithCategories(map[string]string{"task": "Work", "web": "Network"})` to
@@ -522,7 +543,18 @@ func WithPath(path string) Option
 func WithFS(fsys FS) Option
 func WithEnv(env []string) Option
 func WithStdio(in io.Reader, out, errOut io.Writer) Option
+func WithFormat(format string) Option // App.Format: the default output form
 func Child(parent *App, sub string, args []string) *App
+func (a *App) OutputFormat() string
+func Print(w io.Writer, p Parsed, v any, view View) error
+func (c *Ctx) Print(p Parsed, v any, view View) error
+func WriteText(w io.Writer, v any, columns []string) error
+func WriteTable(w io.Writer, headers []string, rows [][]string) error
+func WriteJSON(w io.Writer, v any) error
+func ParseFlags(args []string, params []Parameter) (Parsed, error)
+func (c *Ctx) Parse(params []Parameter) (Parsed, error) // App.Format is the default
+func (p Parsed) Format() string
+func (p Parsed) Columns() []string
 func (a *App) Cmd(name, summary string, run Handler, aliases ...string) *App
 func (a *App) Add(cmds ...Command) *App
 func (a *App) Catalog() *Catalog
@@ -563,7 +595,11 @@ Exported data types and values:
 |---|---|
 | `Command` | `Name`, `Aliases`, `Summary`, `Category`, `Audience`, `Yield`, `Children`, `Usage`, `Details`, `Parameters`, legacy `Run`, `Handle`, `Source` |
 | `Parameter` | `Name`, `Type`, `Description`, `Required`, `Choices`, `Source`, `Free` |
-| `App` | `Name`, `Root`, `Args`, `Default`, `Claims`, `Path`, `FS`, `Env`, `Prefixes`, `Stdin`, `Stdout`, `Stderr`, `HelpText` |
+| `App` | `Name`, `Root`, `Args`, `Default`, `Claims`, `Path`, `FS`, `Env`, `Prefixes`, `Stdin`, `Stdout`, `Stderr`, `HelpText`, `Format` |
+| `View` | `Columns`, `Line`, `Text`, `JSON` |
+| `Object`, `Field` | An ordered JSON object (`Key`, `Value`): what `WriteText` reads values as |
+| `FormatTable`, `FormatJSON`, `Formats`, `DefaultFormat`, `ColumnsAll` | Output forms and the `--columns all` value |
+| `EnvFormat` | Environment key `ODEN_FORMAT` |
 | `Catalog` | `Bin`, sorted `Entries` |
 | `Entry` | `Name`, `Kind`, `Aliases`, `Summary`, `Source`, `Prefix`, `Shadowed`, `Sub` (a merged external's subcommand), `Command`, `Path` |
 | `Claim` | `Name`, `Kind`, `Source`, `AliasOf`, `Merged` |

@@ -94,6 +94,13 @@ type App struct {
 	// full HelpText is in HelpAll and in a command's own help.
 	HelpBrief string
 
+	// Format is the output form a command prints when its command line
+	// names none (no --format, no --json): FormatTable (readable text) or
+	// FormatJSON. It is the one piece of data that decides the default.
+	// "" is DefaultFormat; WithFormat sets it, and New then takes
+	// $ODEN_FORMAT over it so a user can change it. Child inherits it.
+	Format string
+
 	commands   []*Command
 	catalog    *Catalog
 	merged     bool         // the catalog holds merge's subcommands
@@ -110,6 +117,9 @@ func New(name string, args []string, opts ...Option) *App {
 	a := &App{Name: name, Args: args, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
 	for _, opt := range opts {
 		opt(a)
+	}
+	if format := a.getenv(EnvFormat); format != "" {
+		a.Format = format
 	}
 	if a.Root == "" {
 		if root := a.getenv(EnvRoot); root != "" && strings.HasPrefix(name, root+"-") {
@@ -132,6 +142,15 @@ func WithEnv(env []string) Option { return func(a *App) { a.Env = env } }
 func WithStdio(in io.Reader, out, errOut io.Writer) Option {
 	return func(a *App) { a.Stdin, a.Stdout, a.Stderr = in, out, errOut }
 }
+
+// WithFormat sets App.Format, the output form commands print by default.
+func WithFormat(format string) Option {
+	return func(a *App) { a.Format = format }
+}
+
+// OutputFormat is the output form commands print when their command line
+// names none: App.Format when --format takes it, else DefaultFormat.
+func (a *App) OutputFormat() string { return knownFormat(a.Format) }
 
 // WithPicker sets the interactive TTY picker inherited by Child apps and Ctx.
 func WithPicker(fn PickerFunc) Option {
@@ -181,6 +200,7 @@ func Child(parent *App, sub string, args []string) *App {
 		Picker:    parent.Picker,
 		HelpText:  parent.HelpText,
 		HelpBrief: parent.HelpBrief,
+		Format:    parent.Format,
 	}
 }
 

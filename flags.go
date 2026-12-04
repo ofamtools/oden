@@ -15,6 +15,7 @@ type Parsed struct {
 	aliases    map[string]string   // alternate flag name -> canonical name
 	positional []string
 	format     string
+	columns    []string
 }
 
 func (p Parsed) canonical(name string) string {
@@ -88,24 +89,45 @@ func (p Parsed) Arg(i int, fallback string) string {
 	return p.positional[i]
 }
 
-// Format returns the requested output format ("json" or "table", defaulting to "table").
+// Format returns the requested output format (FormatJSON or FormatTable):
+// --json, else --format, else the default the flags were parsed with.
 func (p Parsed) Format() string {
 	if p.format != "" {
 		return p.format
 	}
-	return "table"
+	return DefaultFormat
+}
+
+// Columns returns the list columns --columns named (comma-separated, or
+// ColumnsAll), or nil.
+func (p Parsed) Columns() []string {
+	return slices.Clone(p.columns)
 }
 
 // ParseFlags parses args against params plus standard global helpers
-// (--format json|table and --json shorthand). Flags may be interleaved with
-// positional arguments; "--" stops flag parsing and treats all remaining
-// arguments as positional.
+// (--format json|table, the --json shorthand and --columns). Flags may be
+// interleaved with positional arguments; "--" stops flag parsing and treats
+// all remaining arguments as positional. The output format defaults to
+// DefaultFormat; Ctx.Parse uses the App's Format instead.
 func ParseFlags(args []string, params []Parameter) (Parsed, error) {
+	return parseFlags(args, params, DefaultFormat)
+}
+
+// knownFormat is format when --format takes it, else DefaultFormat.
+func knownFormat(format string) string {
+	if slices.Contains(Formats, format) {
+		return format
+	}
+	return DefaultFormat
+}
+
+func parseFlags(args []string, params []Parameter, defaultFormat string) (Parsed, error) {
+	defaultFormat = knownFormat(defaultFormat)
 	out := Parsed{
 		values:  map[string][]string{},
 		present: map[string]bool{},
 		aliases: map[string]string{},
-		format:  "table",
+		format:  defaultFormat,
 	}
 
 	specs := make([]Parameter, 0, len(params)+2)
@@ -144,8 +166,8 @@ func ParseFlags(args []string, params []Parameter) (Parsed, error) {
 		register(Parameter{
 			Name:    "format",
 			Type:    "string",
-			Default: "table",
-			Enum:    []string{"json", "table"},
+			Default: defaultFormat,
+			Enum:    Formats,
 		})
 	}
 	builtinJSON := false
@@ -154,6 +176,14 @@ func ParseFlags(args []string, params []Parameter) (Parsed, error) {
 		register(Parameter{
 			Name: "json",
 			Type: "bool",
+		})
+	}
+	builtinColumns := false
+	if byLong["columns"] == nil {
+		builtinColumns = true
+		register(Parameter{
+			Name: "columns",
+			Type: "string",
 		})
 	}
 
@@ -263,7 +293,14 @@ func ParseFlags(args []string, params []Parameter) (Parsed, error) {
 		}
 	}
 	if (builtinJSON || out.present["json"]) && out.Bool("json") {
-		out.format = "json"
+		out.format = FormatJSON
+	}
+	if builtinColumns && out.present["columns"] {
+		for _, col := range strings.Split(out.String("columns"), ",") {
+			if col = strings.TrimSpace(col); col != "" {
+				out.columns = append(out.columns, col)
+			}
+		}
 	}
 
 	return out, nil
@@ -293,7 +330,12 @@ func validateParamValue(sp *Parameter, raw string) error {
 	return nil
 }
 
-// Parse parses c.Args against params using ParseFlags.
+// Parse parses c.Args against params like ParseFlags, with the App's
+// OutputFormat as the default output format.
 func (c *Ctx) Parse(params []Parameter) (Parsed, error) {
-	return ParseFlags(c.Args, params)
+	format := DefaultFormat
+	if c.App != nil {
+		format = c.App.OutputFormat()
+	}
+	return parseFlags(c.Args, params, format)
 }

@@ -33,10 +33,15 @@ func TestDefaultHelpListsOwnCommandsAndOneLinePerNamespace(t *testing.T) {
 	_, run := namespaceApp(t)
 	for _, args := range [][]string{{"help"}, {"--help"}, {"-h"}} {
 		got := run(args...)
+		checkHelpWhitespace(t, got)
 		for _, want := range []string{"own", "completion", "help", "Namespaces:", "fw., fw", "(+2 nouns): mtm help --all, or mtm fw", "BRIEF NOTES"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("%v: missing %q in\n%s", args, want, got)
 			}
+		}
+		if !strings.HasPrefix(got, "BRIEF NOTES\n") || strings.Index(got, "Namespaces:") > strings.Index(got, "Commands:") ||
+			!strings.HasSuffix(got, "Usage: mtm <command> [args...]\nNext: 'mtm <command> --help' · 'mtm tutorial [command]'\n") {
+			t.Fatalf("wrong section order:\n%s", got)
 		}
 		for _, bad := range []string{"fw.alpha", "alpha noun", "__state", "secret", "shadows", "FULL NOTES"} {
 			if strings.Contains(got, bad) {
@@ -95,5 +100,22 @@ func TestReplacedBuiltinClaimIsOnlyInHelpAll(t *testing.T) {
 	app.HelpAll(out)
 	if !strings.Contains(out.String(), "shadows inline") {
 		t.Fatalf("help --all:\n%s", out)
+	}
+}
+
+func TestNestedHelpAll(t *testing.T) {
+	app, out, _ := testApp(t, fakeFS{}, "", WithBuiltins())
+	app.HelpText, app.HelpBrief = "Full notes", "Brief notes"
+	app.Add(Command{Name: "group", Children: []Command{
+		{Name: "visible", Summary: "Visible task"},
+		{Name: "hidden", Hidden: true, Summary: "Hidden task"},
+	}})
+	for _, args := range [][]string{{"group", "--help", "--all"}, {"help", "--all", "group"}} {
+		app.Args = args
+		out.Reset()
+		if err := app.Run(context.Background()); err != nil || !strings.HasPrefix(out.String(), "Full notes\n") ||
+			!strings.Contains(out.String(), "Hidden task") || !strings.Contains(out.String(), "mtm tutorial group [command]") {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
 	}
 }

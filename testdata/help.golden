@@ -1,10 +1,11 @@
-usage: mtm COMMAND [ARGS...]
-
-commands:
-  other    (inline)              app.go:30
-  project  (inline)    projects  app.go:20
-  task, t  (inline)    tasks     app.go:10
+Commands:
+  other
+  project  projects
+  task, t  tasks
            shadows external /bin/mtm-task
            shadows alias task of other app.go:30
-  web      (external)            /bin/mtm-web
+  web      /bin/mtm-web
            shadows external /opt/mtm-web
+
+Usage: mtm <command> [args...]
+Next: 'mtm <command> --help'

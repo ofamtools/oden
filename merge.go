@@ -31,10 +31,14 @@ type mergeSource struct {
 
 // subcommand is one subcommand an external reports.
 type subcommand struct {
-	Name     string   `json:"name"`
-	Aliases  []string `json:"aliases,omitempty"`
-	Summary  string   `json:"summary,omitempty"`
-	Audience Audience `json:"audience,omitempty"`
+	Name       string      `json:"name"`
+	Aliases    []string    `json:"aliases,omitempty"`
+	Summary    string      `json:"summary,omitempty"`
+	Purpose    string      `json:"purpose,omitempty"`
+	Audience   Audience    `json:"audience,omitempty"`
+	Usage      string      `json:"usage,omitempty"`
+	Details    string      `json:"details,omitempty"`
+	Parameters []Parameter `json:"parameters,omitempty"`
 }
 
 // subcommandCache is one external's answer, keyed by its path, size and
@@ -83,8 +87,11 @@ func (m *mergeSource) mergeInto(a *App, c *Catalog) {
 			}
 			continue
 		}
-		e := &Entry{Name: s.Name, Kind: KindExternal, Aliases: []string{}, Summary: s.Summary, Audience: s.Audience,
-			Source: m.name, Shadowed: []Claim{}, Path: m.path, Sub: s.Name, parent: m.parent}
+		e := &Entry{
+			Name: s.Name, Kind: KindExternal, Aliases: []string{}, Summary: s.Summary, Purpose: s.Purpose,
+			Audience: s.Audience, Usage: s.Usage, Details: s.Details, Parameters: s.Parameters,
+			Source: m.name, Shadowed: []Claim{}, Path: m.path, Sub: s.Name, parent: m.parent,
+		}
 		c.tokens[s.Name] = e
 		added = append(added, e)
 		aliases[e] = s.Aliases
@@ -112,7 +119,7 @@ func (a *App) externalSubcommands(m *mergeSource, info os.FileInfo) []subcommand
 	file := ""
 	if dir := a.cacheDir(); dir != "" {
 		sum := sha256.Sum256([]byte(m.path))
-		file = filepath.Join(dir, "subcommands-"+hex.EncodeToString(sum[:8])+".json")
+		file = filepath.Join(dir, "subcommands-v2-"+hex.EncodeToString(sum[:8])+".json")
 		var cached subcommandCache
 		if data, err := os.ReadFile(file); err == nil && json.Unmarshal(data, &cached) == nil &&
 			cached.Path == m.path && cached.Size == info.Size() && cached.ModTime == info.ModTime().UnixNano() {
@@ -165,17 +172,14 @@ func (a *App) askSubcommands(m *mergeSource) ([]subcommand, string) {
 	if data := a.ask(m, "catalog"); data != nil && json.Unmarshal(data, &doc) == nil && doc.Schema >= 1 && len(doc.Nouns) != 0 {
 		if len(doc.Nouns) == 1 && doc.Nouns[0].Name == CommandNoun {
 			var rows []struct {
-				ID   string `json:"id"`
-				Data struct {
-					Summary  string   `json:"summary"`
-					Aliases  []string `json:"aliases"`
-					Audience Audience `json:"audience"`
-				} `json:"data"`
+				ID   string     `json:"id"`
+				Data subcommand `json:"data"`
 			}
 			if data := a.ask(m, CommandNoun, "list"); data != nil && json.Unmarshal(data, &rows) == nil && len(rows) != 0 {
 				subs := make([]subcommand, 0, len(rows))
 				for _, r := range rows {
-					subs = append(subs, subcommand{Name: r.ID, Aliases: r.Data.Aliases, Summary: r.Data.Summary, Audience: r.Data.Audience})
+					r.Data.Name = r.ID
+					subs = append(subs, r.Data)
 				}
 				return subs, "command list"
 			}

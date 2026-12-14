@@ -81,32 +81,34 @@ func TestAudienceGroupsAndOverrides(t *testing.T) {
 	if err := app.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	human, machine, ok := strings.Cut(out.String(), "Machine commands")
+	got := out.String()
+	checkHelpWhitespace(t, got)
+	shared, human, ok := strings.Cut(got, "\nCommands:\n")
 	if !ok {
-		t.Fatalf("missing audience separation:\n%s", out)
+		t.Fatalf("missing command sections:\n%s", got)
+	}
+	builtins, machine, ok := strings.Cut(shared, "\nMachine commands:\n")
+	if !ok {
+		t.Fatalf("missing audience separation:\n%s", got)
 	}
 	for _, section := range []struct {
 		text  string
 		names []string
 	}{
-		{human, []string{"help", "info", "version", "which", "task", "web", "state"}},
-		{machine, []string{"commands", "catalog", "command", "export"}},
+		{builtins, []string{"Builtins: command, commands, help, info, tutorial, version, which"}},
+		{human, []string{"Network:", "Work:", "  task", "  web", "  state"}},
+		{machine, []string{"Work:", "Other:", "  export", "  catalog"}},
 	} {
-		found := map[string]bool{}
-		for _, line := range strings.Split(section.text, "\n") {
-			if strings.Contains(line, "(inline)") || strings.Contains(line, "(external)") {
-				found[strings.TrimSuffix(strings.Fields(line)[0], ",")] = true
-			}
-		}
 		for _, name := range section.names {
-			if !found[name] {
-				t.Fatalf("%s in wrong audience group:\n%s", name, out)
+			if !strings.Contains(section.text, name) {
+				t.Fatalf("missing %q in its section:\n%s", name, got)
 			}
 		}
 	}
-	if !strings.Contains(human, "Network:") || !strings.Contains(human, "Work:") || !strings.Contains(machine, "Work:") {
-		t.Fatalf("domain categories must remain independent of audience:\n%s", out)
+	if strings.Contains(human, "  catalog") || strings.Contains(machine, "  state") {
+		t.Fatalf("incorrect inherited audience:\n%s", got)
 	}
+
 }
 
 func TestHumanInfo(t *testing.T) {

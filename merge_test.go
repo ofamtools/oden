@@ -31,7 +31,7 @@ echo "script: $*"
 const commandsScript = `#!/bin/sh
 echo "$*" >> "$LOG"
 case "$1" in
-commands) printf '%s\n' '[{"name":"sync","aliases":["sy"],"summary":"sync it"}]' ;;
+commands) printf '%s\n' '[{"name":"sync","aliases":["sy"],"summary":"sync files","purpose":"Keep a second copy.","usage":"[--dry-run]","parameters":[{"name":"dry-run","type":"bool","description":"Preview changes"}]}]' ;;
 catalog) exit 2 ;;
 *) echo "cmds: $*" ;;
 esac
@@ -80,6 +80,23 @@ func (m *mergeEnv) run(t *testing.T, args ...string) error {
 	return m.app(t, args).Run(context.Background())
 }
 
+func TestTutorialReadsMergedCommandMetadata(t *testing.T) {
+	m := newMergeEnv(t, map[string]string{"kit-project": commandsScript})
+	if err := m.run(t, "tutorial", "project", "sy"); err != nil {
+		t.Fatal(err)
+	}
+	got := m.out.String()
+	for _, want := range []string{"Keep a second copy.", "sync files", "--dry-run  Preview changes",
+		"Usage: kit project sync [--dry-run]\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if calls := strings.Join(m.calls(), ","); calls != "catalog,commands_--json" {
+		t.Fatalf("tutorial dispatched the external command: %s", calls)
+	}
+}
+
 // calls are the external's invocations so far, one per line.
 func (m *mergeEnv) calls() []string {
 	data, _ := os.ReadFile(m.log)
@@ -116,7 +133,7 @@ func TestMergeCollisionRunsInlineAndHelpShowsShadowed(t *testing.T) {
 	}
 	help := m.out.String()
 	for _, want := range []string{
-		"usage: kit project COMMAND",
+		"Usage: kit project <command>",
 		"list    (inline)    list projects",
 		"shadows external kit-project list",
 		"deploy  (external)  run undo",
@@ -185,7 +202,7 @@ func TestMergeCommandsJSONAndPrefixFamily(t *testing.T) {
 		t.Fatalf("%v %q %s", err, m.out.String(), m.err.String())
 	}
 	app = m.app(t, []string{"project"}, WithPrefixes("fam"))
-	if err := app.Run(context.Background()); err != nil || !strings.Contains(m.out.String(), "sync, sy  (external)  sync it") {
+	if err := app.Run(context.Background()); err != nil || !strings.Contains(m.out.String(), "sync, sy  (external)  sync files") {
 		t.Fatalf("%v\n%s", err, m.out.String())
 	}
 }

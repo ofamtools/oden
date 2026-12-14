@@ -57,6 +57,21 @@ func runO(t *testing.T, path string, args ...string) string {
 	return out.String()
 }
 
+func TestOTutorialListsAndResolvesTools(t *testing.T) {
+	path := t.TempDir()
+	proj := fakeTool(t, path, "o-proj")
+	if got := runO(t, path, "tutorial"); !strings.Contains(got, "\no proj\n") ||
+		!strings.Contains(got, "This walkthrough covers 1 top-level command.") ||
+		!strings.HasSuffix(got, "Run 'o tutorial <command>' for a focused walkthrough.\n") {
+		t.Fatalf("o tutorial:\n%s", got)
+	}
+	if got := runO(t, path, "tutorial", "pr"); !strings.Contains(got, "What it does:\n  Runs") ||
+		!strings.Contains(got, proj) ||
+		!strings.HasSuffix(got, "Usage: o proj [args...]\n") {
+		t.Fatalf("o tutorial pr:\n%s", got)
+	}
+}
+
 // o catalog answers schema 1 with one noun, command: list (rows command),
 // show (positional name) and state, the catalog's state; no bindings, no
 // pages.
@@ -137,7 +152,7 @@ func TestOStateRowsForAFakePath(t *testing.T) {
 		rows[r.ID] = r
 		order = append(order, r.ID)
 	}
-	want := []string{"catalog", "command", "commands", "help", "info", "proj", "state", "version", "which", "x"}
+	want := []string{"catalog", "command", "commands", "help", "info", "proj", "state", "tutorial", "version", "which", "x"}
 	if strings.Join(order, " ") != strings.Join(want, " ") {
 		t.Fatalf("ids %v, want %v", order, want)
 	}

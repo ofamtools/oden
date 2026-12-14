@@ -71,6 +71,7 @@ type CommandData struct {
 	Kind       Kind        `json:"kind"`
 	Category   string      `json:"category,omitempty"`
 	Summary    string      `json:"summary,omitempty"`
+	Purpose    string      `json:"purpose,omitempty"`
 	Audience   Audience    `json:"audience,omitempty"`
 	Path       string      `json:"path,omitempty"` // an external's executable
 	Source     string      `json:"source"`
@@ -79,6 +80,7 @@ type CommandData struct {
 	Prefix     string      `json:"prefix,omitempty"` // an external's <prefix>-
 	Sub        string      `json:"sub,omitempty"`    // a merged external's subcommand
 	Usage      string      `json:"usage,omitempty"`
+	Details    string      `json:"details,omitempty"`
 	Parameters []Parameter `json:"parameters,omitempty"`
 }
 
@@ -133,7 +135,9 @@ func commandRow(e *Entry) Row {
 		aliases = []string{}
 	}
 	return Row{Noun: CommandNoun, ID: e.Name, Label: strings.Join([]string{e.Name, string(e.Kind), where}, "  "),
-		Data: CommandData{Kind: e.Kind, Category: e.Category, Summary: e.Summary, Audience: e.Audience, Path: e.Path, Source: e.Source, Aliases: aliases, Shadows: shadows, Prefix: e.Prefix, Sub: e.Sub, Usage: e.Usage, Parameters: e.Parameters}}
+		Data: CommandData{Kind: e.Kind, Category: e.Category, Summary: e.Summary, Purpose: e.Purpose, Audience: e.Audience,
+			Path: e.Path, Source: e.Source, Aliases: aliases, Shadows: shadows, Prefix: e.Prefix, Sub: e.Sub,
+			Usage: e.Usage, Details: e.Details, Parameters: e.Parameters}}
 }
 
 // WriteState writes the command rows as JSON Lines.

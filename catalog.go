@@ -54,6 +54,7 @@ type Entry struct {
 	Kind     Kind     `json:"kind"`
 	Aliases  []string `json:"aliases"`
 	Summary  string   `json:"summary,omitempty"`
+	Purpose  string   `json:"purpose,omitempty"`
 	Category string   `json:"category,omitempty"`
 	Audience Audience `json:"audience,omitempty"`
 	Source   string   `json:"source"`
@@ -65,6 +66,7 @@ type Entry struct {
 	Sub string `json:"sub,omitempty"`
 
 	Usage      string      `json:"usage,omitempty"`
+	Details    string      `json:"details,omitempty"`
 	Parameters []Parameter `json:"parameters,omitempty"`
 
 	Command *Command `json:"-"` // set for KindInline
@@ -124,7 +126,11 @@ func NewCatalog(bin string, inline []*Command, externals, shadowedExternals []Ex
 			sort.Strings(names)
 			summary = strings.Join(names, " ")
 		}
-		byName[cmd.Name] = &Entry{Name: cmd.Name, Kind: KindInline, Aliases: []string{}, Summary: summary, Category: cmd.Category, Audience: cmd.Audience, Source: cmd.Source, Shadowed: []Claim{}, Usage: cmd.Usage, Parameters: cmd.Parameters, Command: cmd}
+		byName[cmd.Name] = &Entry{
+			Name: cmd.Name, Kind: KindInline, Aliases: []string{}, Source: cmd.Source, Shadowed: []Claim{},
+			Summary: summary, Purpose: cmd.Purpose, Category: cmd.Category, Audience: cmd.Audience,
+			Usage: cmd.Usage, Details: cmd.Details, Parameters: cmd.Parameters, Command: cmd,
+		}
 	}
 	// Explicit namespaces own their word over PATH discovery, but never
 	// over an exact inline command added before or after the namespace.

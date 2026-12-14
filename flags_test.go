@@ -182,7 +182,7 @@ func TestCtxParseHelpAndMachineMetadata(t *testing.T) {
 	if err := makeApp([]string{"help", "list"}).Run(context.Background()); err != nil {
 		t.Fatalf("help list: %v", err)
 	}
-	for _, want := range []string{"Flags:", "-s, --status <string> (optional)", "default: open", "choices: open, done", "--tag <list> (optional, repeatable)"} {
+	for _, want := range []string{"Options:", "-s, --status <string>", "default: open", "choices: open, done", "--tag <list>", "(repeatable)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("help missing %q in:\n%s", want, out.String())
 		}

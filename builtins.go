@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// WithBuiltins adds human-facing help, info, version and which, and machine-facing
+// WithBuiltins adds human-facing help, tutorial, info, version and which, and machine-facing
 // commands, catalog, state and command list|show|state. Machine commands
 // retain their JSON formats and argument handling. An app's own command
 // always owns its name over a builtin. The machine commands yield to
@@ -36,7 +36,10 @@ func builtins(a *App) []Command {
 				if !res.Resolved() || res.Entry.Name == "help" {
 					return &ExitError{Code: 1, Err: fmt.Errorf("%s: unknown or ambiguous command %q", a.helpName(), args[0])}
 				}
-				return a.RunEntry(ctx, res.Entry, append(args[1:], "--help"))
+				if all {
+					return a.helpEntryAll(ctx, res.Entry, args[1:])
+				}
+				return a.RunEntry(ctx, res.Entry, append(slices.Clone(args[1:]), "--help"))
 			}
 			if all {
 				a.HelpAll(a.Stdout)
@@ -45,6 +48,7 @@ func builtins(a *App) []Command {
 			a.Help(a.Stdout)
 			return nil
 		}},
+		a.tutorialBuiltin(),
 		{Name: "version", Summary: "print the version, commit and build metadata", Run: func(_ context.Context, args []string) error {
 			usage := fmt.Sprintf("usage: %s version [-h|--help]", a.Name)
 			if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
@@ -145,6 +149,22 @@ func builtins(a *App) []Command {
 			return err
 		}},
 	}
+}
+
+func (a *App) helpEntryAll(ctx context.Context, entry *Entry, path []string) error {
+	for entry.Command != nil && entry.Command.Children != nil {
+		child := a.commandChild(entry, nil)
+		if len(path) == 0 {
+			child.HelpAll(a.Stdout)
+			return nil
+		}
+		res := child.Catalog().Resolve(path[0])
+		if !res.Resolved() {
+			break // preserve dispatch's ambiguity, fallback and pass-through behavior
+		}
+		a, entry, path = child, res.Entry, path[1:]
+	}
+	return a.RunEntry(ctx, entry, append(slices.Clone(path), "--help"))
 }
 
 func (a *App) writeJSON(value any) error {

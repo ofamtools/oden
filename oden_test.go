@@ -160,6 +160,7 @@ func TestHelpGolden(t *testing.T) {
 		Command{Name: "other", Aliases: []string{"task"}, Source: "app.go:30", Run: noop},
 	)
 	app.Help(out)
+	checkHelpWhitespace(t, out.String())
 	golden := filepath.Join("testdata", "help.golden")
 	if *update {
 		if err := os.WriteFile(golden, out.Bytes(), 0o644); err != nil {
@@ -387,7 +388,7 @@ func TestPrefixesOwnBeatsExtraAndHelpShowsThePath(t *testing.T) {
 		t.Fatalf("web shadowed = %v", lost)
 	}
 	app.Help(out)
-	for _, want := range []string{"proj  (external)", "/a/o-proj", "shadows external /b/o-proj", "shadows external /a/o-web"} {
+	for _, want := range []string{"proj  /a/o-proj", "/a/o-proj", "shadows external /b/o-proj", "shadows external /a/o-web"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("help lacks %q:\n%s", want, out)
 		}

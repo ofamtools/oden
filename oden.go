@@ -28,6 +28,7 @@ type Command struct {
 	Name     string
 	Aliases  []string
 	Summary  string
+	Purpose  string   `json:"purpose,omitempty"` // why someone would use the command
 	Category string   // optional listing group
 	Audience Audience // empty defaults to human; overrides inherit a builtin's audience
 	// Namespace names the namespace a command belongs to when it is not
@@ -89,7 +90,7 @@ type App struct {
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 	Picker         PickerFunc // optional interactive TTY picker (WithPicker), inherited by Child/Ctx
-	HelpText       string     // optional application notes appended to help
+	HelpText       string     // optional application notes at the top of help
 	// HelpBrief, when set, replaces HelpText in default help (Help); the
 	// full HelpText is in HelpAll and in a command's own help.
 	HelpBrief string
@@ -101,11 +102,12 @@ type App struct {
 	// $ODEN_FORMAT over it so a user can change it. Child inherits it.
 	Format string
 
-	commands   []*Command
-	catalog    *Catalog
-	merged     bool         // the catalog holds merge's subcommands
-	merge      *mergeSource // the external sharing this group's name
-	invocation string       // spaced command path for declarative groups
+	commands     []*Command
+	catalog      *Catalog
+	merged       bool         // the catalog holds merge's subcommands
+	merge        *mergeSource // the external sharing this group's name
+	invocation   string       // spaced command path for declarative groups
+	tutorialHint string       // inherited tutorial invocation for a command group
 }
 
 // Option configures an App in New.
@@ -389,8 +391,7 @@ func (a *App) fallback(ctx context.Context, word string) error {
 		return a.runExternal(ctx, a.merge.path, a.Args, a.merge.parent)
 	}
 	if word == "" {
-		fmt.Fprintf(a.Stderr, "usage: %s COMMAND [ARGS...]\n\ncommands:\n", a.helpName())
-		a.List(a.Stderr, a.Catalog().Entries)
+		a.Help(a.Stderr)
 		return &ExitError{Code: 1}
 	}
 	return a.NotFound(word)
@@ -401,21 +402,16 @@ func (a *App) RunEntry(ctx context.Context, e *Entry, args []string) error {
 	if e.Kind == KindInline {
 		c := e.Command
 		if c.Children != nil {
-			child := Child(a, c.Name, args)
-			child.invocation = a.helpName() + " " + c.Name
-			child.Add(c.Children...)
-			if claim := mergedClaim(e); claim != nil {
-				child.merge = &mergeSource{path: claim.Source, name: filepath.Base(claim.Source), parent: a.Name}
-			}
-			if len(args) == 0 || len(args) == 1 && helpFlag(args[0]) {
-				child.Help(a.Stdout)
+			child := a.commandChild(e, args)
+			if all, ok := helpRequest(args); len(args) == 0 || ok {
+				child.help(a.Stdout, all)
 				return nil
 			}
 			return child.Run(ctx)
 		}
 		if len(args) == 1 && helpFlag(args[0]) &&
-			(a.invocation != "" || c.Usage != "" || c.Details != "" || c.Parameters != nil) {
-			return a.commandHelp(a.Stdout, c)
+			(a.invocation != "" || c.Purpose != "" || c.Usage != "" || c.Details != "" || c.Parameters != nil) {
+			return a.commandHelp(a.Stdout, e)
 		}
 		if e.Command.Handle != nil {
 			return e.Command.Handle(&Ctx{
@@ -434,6 +430,20 @@ func (a *App) RunEntry(ctx context.Context, e *Entry, args []string) error {
 		return a.runExternal(ctx, e.Path, append([]string{e.Sub}, args...), parent)
 	}
 	return a.runExternal(ctx, e.Path, args, a.Name)
+}
+
+// commandChild builds the same child catalog for dispatch and documentation.
+func (a *App) commandChild(e *Entry, args []string) *App {
+	child := Child(a, e.Name, args)
+	child.invocation = a.helpName() + " " + e.Name
+	if tutorial := a.tutorialCommand(); tutorial != "" {
+		child.tutorialHint = tutorial + " " + e.Name
+	}
+	child.Add(e.Command.Children...)
+	if claim := mergedClaim(e); claim != nil {
+		child.merge = &mergeSource{path: claim.Source, name: filepath.Base(claim.Source), parent: a.Name}
+	}
+	return child
 }
 
 // externalEnv is the environment an external starts with: the App's plus

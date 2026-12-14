@@ -16,9 +16,9 @@ func TestCommandGroupHelp(t *testing.T) {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			app := New("kit", args, WithBuiltins(), WithPath(t.TempDir()), WithStdio(strings.NewReader(""), &out, &errOut))
-			app.HelpText = "Application notes."
+			app.HelpText = "\n Application notes.  \n\n\n Keep the workspace configured. \n\n"
 			app.Add(Command{Name: "project", Children: []Command{
-				{Name: "new", Summary: "Create a project", Usage: "[--name NAME]", Parameters: []Parameter{{Name: "name", Type: "string", Required: true, Choices: []string{"alpha", "beta"}}}, Run: func(context.Context, []string) error { t.Fatal("help executed new"); return nil }},
+				{Name: "new", Summary: "Create a project", Purpose: "Start tracking work.", Details: "Creates a project with a unique name.", Usage: "[--name NAME]", Parameters: []Parameter{{Name: "name", Short: "n", Type: "string", Required: true, Choices: []string{"alpha", "beta"}, Description: "Project name"}, {Name: "json", Type: "bool", Description: "Write JSON"}, {Name: "tag", Type: "list", Default: "work", Source: "workspace"}}, Run: func(context.Context, []string) error { t.Fatal("help executed new"); return nil }},
 				{Name: "list", Summary: "List projects", Run: func(context.Context, []string) error { t.Fatal("help executed list"); return nil }},
 			}}, Command{Name: "task", Children: []Command{{Name: "done", Summary: "Finish a task"}}})
 			if err := app.Run(context.Background()); err != nil {
@@ -27,7 +27,7 @@ func TestCommandGroupHelp(t *testing.T) {
 			if errOut.Len() != 0 {
 				t.Fatal(errOut.String())
 			}
-			for _, want := range []string{"usage: kit project", "Create a project", "Application notes."} {
+			for _, want := range []string{"Usage: kit project", "Application notes."} {
 				if !strings.Contains(out.String(), want) {
 					t.Fatalf("missing %q in %s", want, out.String())
 				}
@@ -35,8 +35,16 @@ func TestCommandGroupHelp(t *testing.T) {
 			if strings.Contains(out.String(), "Finish a task") {
 				t.Fatalf("unrelated command in contextual help: %s", out.String())
 			}
+			got := out.String()
+			checkHelpWhitespace(t, got)
+			if !strings.HasPrefix(got, "Application notes.\n") || strings.Index(got, "project") > strings.LastIndex(got, "Usage:") {
+				t.Fatalf("wrong section order:\n%s", got)
+			}
 			if len(args) >= 3 {
-				for _, want := range []string{"--name <string> (required)", "choices: alpha, beta"} {
+				if !strings.HasSuffix(got, "Usage: kit project new [--name NAME]\n") {
+					t.Fatalf("leaf usage must be last:\n%s", got)
+				}
+				for _, want := range []string{"Purpose:\n  Start tracking work.", "What it does:\n  Creates a project", "Options:", "-n, --name <string>", "(required) Project name", "choices: alpha, beta", "--json", "(repeatable)", "default: work", "from: workspace"} {
 					if !strings.Contains(out.String(), want) {
 						t.Fatalf("missing parameter %q in %s", want, out.String())
 					}
@@ -89,5 +97,18 @@ func TestCommandGroupKeepsParentPreparationOutOfHelp(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "List projects") {
 		t.Fatal(out.String())
+	}
+}
+
+func checkHelpWhitespace(t *testing.T, got string) {
+	t.Helper()
+	if strings.TrimSpace(got)+"\n" != got || strings.Contains(got, "\n\n\n") ||
+		strings.Contains(got, "(optional") || strings.Contains(got, "<bool>") {
+		t.Fatalf("noisy output or extra whitespace:\n%q", got)
+	}
+	for line := range strings.SplitSeq(got, "\n") {
+		if strings.TrimRight(line, " \t") != line {
+			t.Errorf("trailing whitespace in %q", line)
+		}
 	}
 }

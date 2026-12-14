@@ -171,29 +171,54 @@ app.Add(oden.Command{Name: "project", Children: []oden.Command{
 ```
 
 `BIN project`, `BIN project -h`, and `BIN project --help` list that group's
-commands, descriptions, and parameter metadata without running a handler.
-`BIN project new --help` and builtin `BIN help project new` describe one leaf.
+commands and summaries without running a handler. `BIN project --help --all`
+includes the group's complete descriptions and options. `BIN project new
+--help` and builtin `BIN help project new` describe one leaf.
 Unknown child commands list the current group's candidates, not unrelated
 root commands. Aliases, unique prefixes, ownership, and `<bin>-project-<sub>`
 external discovery use the ordinary child catalog.
 
 `Children: nil` is a leaf; a non-nil empty slice declares an empty group.
 Groups dispatch their children; `Run` / `Handle` belong on leaves. An omitted
-group summary is derived from its child names. Optional `Usage`, `Details`,
-and `Parameters` describe leaf help, while `App.HelpText` supplies shared
-application notes inherited by child groups. Parameter order is the order
-registered; `Choices`, `Source`, and `Free` describe accepted values. These
-fields are display metadata: oden does not parse or validate application flags.
-Existing leaf handlers without help metadata retain ownership of their arguments.
+group summary is derived from its child names. Set `Command.Purpose` to explain
+why someone would use the command, `Summary` for its short listing, and
+`Details` to describe what it does. Help and tutorial use `Summary` when
+`Purpose` is empty. `Usage` holds the argument synopsis. `Parameters` lists
+options in registration order, with `Choices`, `Source`, and `Free` to
+describe accepted values. Handlers can use `Ctx.Parse` to parse declared flags.
+Existing leaf handlers without help metadata continue to handle their arguments.
 
-Default help (`BIN`, `-h`, `--help`, `help`) lists the bin's own commands. A
-command with `Namespace` set belongs to a namespace that is not the bin's own;
-the namespace is one line (the `NamespaceHead` command's names and summary, else
-a member count) saying `BIN help --all` or `BIN NS` lists it. `Hidden` commands
-and shadow lines for namespace members are left out, and `App.HelpBrief`
-replaces `HelpText` in that listing. `BIN help --all` (or `-h --all`,
-`--help --all`, `App.HelpAll`) lists everything. `commands`, `catalog` and
-`state` are unchanged.
+Default help (`BIN`, `-h`, `--help`, `help`) starts with application notes
+and compact builtin, machine-command and namespace listings. It puts the
+current tool or group's commands next, followed by usage and next steps.
+`App.HelpBrief` supplies the default notes when set. Otherwise help uses
+`App.HelpText`. Leaf help puts the shared notes first, then the command's
+purpose, behavior and options, with usage on the last line. Options mark
+required and repeatable values and display boolean flags without a type
+placeholder.
+
+A namespace gets one line in default help, with its head command or member
+count. `BIN help --all` (also `BIN --help --all` and `App.HelpAll`) includes
+hidden commands, namespace members, shadowed claims and full application notes.
+
+#### Command tutorials
+
+`BIN tutorial` walks through the catalog by command, including declarative
+child groups. Each command shows its purpose, behavior and declared options
+where available. The tool overview and quickstart appear at the bottom.
+`BIN tutorial COMMAND [SUBCOMMAND...]` focuses on a single command or group.
+Names, aliases and unique prefixes resolve as they do in dispatch.
+
+Use `--all` to include builtins, machine commands, hidden commands and namespace
+members in the walkthrough. Use `--json` (or `--format json`) for a document
+with canonical invocations, purposes, details, options and nested subcommands.
+Options can appear before or after command words. A directly named command can
+be inspected even when it is outside the default walkthrough.
+
+PATH tools appear as executable entries in the parent catalog. Use the
+tool's own tutorial to inspect its catalog, for example `o proj tutorial`.
+For merged groups, the walkthrough includes the external subcommands
+and documentation they report through the command catalog protocol.
 
 ### One oden bin delegates to another
 
@@ -388,7 +413,7 @@ as a verb (`o-lane state` meaning noun `lane`, verb `state`) is not caught by
 the builtin. Claims is a predicate only; `Default` runs once, afterwards.
 Without a claim the builtin runs as before, so the machine commands stay
 reachable whenever the app does not take the word. Human builtins (`help`,
-`info`, `version`, `which`), app commands, prefix matches and the descendant
+`tutorial`, `info`, `version`, `which`), app commands, prefix matches and the descendant
 rule never yield. oden has no separate namespace for builtins (no
 `oden.state`); `Command.Yield` is data an app may set on its own commands too.
 
@@ -409,7 +434,8 @@ their established JSON formats without requiring an output flag.
 
 | Audience | Invocation | Output |
 |---|---|---|
-| Human | `help`, `-h`, `--help` | Commands grouped by audience and optional domain category, with kind, summary, source and shadowed claims |
+| Human | `help`, `-h`, `--help` | Shared notes, current commands and usage. Add `--all` for full details. |
+| Human | `tutorial [COMMAND [SUBCOMMAND...]]` | Catalog walkthrough. Add `--all` for every command or `--json` for structured output. |
 | Human | `info [COMMAND]` | Bin information, or a command's summary, audience, category, kind, source and aliases |
 | Human | `version` | Embedded module version, full commit SHA, commit time, dirty-build flag, Go version and module path |
 | Human | `which WORD` | `name kind source` for the resolved command |
@@ -421,8 +447,8 @@ their established JSON formats without requiring an output flag.
 
 `info COMMAND`, `which WORD` and `command show NAME` resolve names, aliases
 and unique prefixes. A row has `noun`, `id`, `label` and `data`; data includes
-kind, path, source, aliases, shadows, prefix and optional summary, category
-and audience. Build info supplies the catalog version. `WriteCatalog` and
+kind, path, source, aliases, shadows, prefix and optional summary, purpose,
+details, usage, parameters, category and audience. Build info supplies the catalog version. `WriteCatalog` and
 `WriteState` remain explicit JSON APIs.
 
 Machine commands preserve their original argument handling: `commands`,
@@ -498,8 +524,7 @@ assign or override groups by canonical name, including discovered externals.
 `Cmd` users can supply the same option. Within each audience, help sorts
 category headings alphabetically, keeps commands sorted within each group,
 and retains uncategorized commands under `Other`. Without categories a group
-stays flat. Apps with no machine commands retain the plain `commands:`
-listing. JSON entries and command rows retain optional category/audience
+stays flat. JSON entries and command rows retain optional category/audience
 metadata. Neither affects resolution.
 
 Oden does not execute discovered tools to collect metadata, except to
@@ -508,13 +533,14 @@ categories must be assigned by the owning app. `Child` does not inherit
 category assignments because its command names belong to a different scope.
 
 ```
-usage: mtm COMMAND [ARGS...]
-
-commands:
-  task, t  (inline)    tasks     app.go:10
+Commands:
+  task, t  tasks
            shadows external /bin/mtm-task
-  web      (external)            /bin/mtm-web
+  web      /bin/mtm-web
            shadows external /opt/mtm-web
+
+Usage: mtm <command> [args...]
+Next: 'mtm <command> --help'
 ```
 
 ## API
@@ -631,7 +657,7 @@ so a tool joins the family by installing as `o-<tool>`:
 
 | Word | Resolves to, highest first |
 |---|---|
-| `o help`, `o info [W]`, `o version`, `o which W`; `o commands`, `o catalog`, `o state`, `o command list\|show\|state` | inline builtins; first group human-facing, second group JSON-first |
+| `o help`, `o tutorial [W]`, `o info [W]`, `o version`, `o which W`; `o commands`, `o catalog`, `o state`, `o command list\|show\|state` | inline builtins; first group human-facing, second group JSON-first |
 | `o proj new x` | external `o-proj new x` (`ODEN_PARENT=o`) |
 | `o pr new x` | the same, by unique prefix |
 

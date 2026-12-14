@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Parameter describes a command flag/argument for help, machine discovery,
@@ -63,73 +65,171 @@ func (a *App) helpName() string {
 	return a.Name
 }
 
-func (a *App) helpNotes(w io.Writer) {
-	if a.HelpText != "" {
-		fmt.Fprintf(w, "\n%s\n", a.HelpText)
+func helpRequest(args []string) (all, ok bool) {
+	switch len(args) {
+	case 1:
+		return false, helpFlag(args[0])
+	case 2:
+		if helpFlag(args[0]) && args[1] == "--all" || args[0] == "--all" && helpFlag(args[1]) {
+			return true, true
+		}
 	}
+	return false, false
 }
 
-// helpNotesBrief writes HelpBrief when set, else the full notes.
-func (a *App) helpNotesBrief(w io.Writer) {
-	if a.HelpBrief != "" {
-		fmt.Fprintf(w, "\n%s\n", a.HelpBrief)
-		return
+func (a *App) notes(all bool) string {
+	if !all && strings.TrimSpace(a.HelpBrief) != "" {
+		return cleanHelpText(a.HelpBrief)
 	}
-	a.helpNotes(w)
+	return cleanHelpText(a.HelpText)
 }
 
-func (a *App) commandHelp(w io.Writer, c *Command) error {
+func (a *App) commandHelp(w io.Writer, e *Entry) error {
 	var out strings.Builder
-	usage := c.Usage
-	if usage == "" {
-		usage = "[ARGS...]"
-	}
-	fmt.Fprintf(&out, "usage: %s %s %s\n", a.helpName(), c.Name, usage)
-	if c.Summary != "" {
-		fmt.Fprintf(&out, "\n%s\n", c.Summary)
-	}
-	if c.Details != "" {
-		fmt.Fprintf(&out, "\n%s\n", c.Details)
-	}
-	if len(c.Parameters) != 0 {
-		fmt.Fprintln(&out, "\nFlags:")
-		writeParameters(&out, c.Parameters, "  ")
-	}
-	a.helpNotes(&out)
-	_, err := io.WriteString(w, out.String())
-	return err
+	fmt.Fprintln(&out, a.notes(true))
+	name := a.helpName() + " " + e.Name
+	purpose, details := commandDescription(e)
+	fmt.Fprintln(&out, "\n"+name)
+	writeDescription(&out, purpose, details)
+	writeOptions(&out, e.Parameters)
+	fmt.Fprintln(&out, "\nUsage:", name, commandArgs(e))
+	return writeHelpText(w, out.String())
 }
+
+func commandDescription(e *Entry) (purpose, details string) {
+	purpose = cleanHelpText(e.Purpose)
+	summary := cleanHelpText(e.Summary)
+	details = cleanHelpText(e.Details)
+	if purpose == "" {
+		purpose = summary
+	}
+	if details == "" {
+		details = summary
+	}
+	if details == purpose {
+		details = ""
+	}
+	return purpose, details
+}
+
+func commandArgs(e *Entry) string {
+	if usage := cleanHelpText(e.Usage); usage != "" {
+		return usage
+	}
+	if e.Command != nil && e.Command.Children != nil {
+		return "<command> [args...]"
+	}
+	return "[args...]"
+}
+
+func writeDescription(w io.Writer, purpose, details string) {
+	if purpose != "" {
+		fmt.Fprintf(w, "\nPurpose:\n  %s\n", wrapHelpText(purpose, "  ", 78))
+	}
+	if details != "" {
+		fmt.Fprintf(w, "\nWhat it does:\n  %s\n", wrapHelpText(details, "  ", 78))
+	}
+}
+
+func writeOptions(w io.Writer, parameters []Parameter) {
+	if len(parameters) != 0 {
+		fmt.Fprintln(w, "\nOptions:")
+		writeParameters(w, parameters, "  ")
+	}
+}
+
 func writeParameters(w io.Writer, parameters []Parameter, indent string) {
-	for _, p := range parameters {
-		attrs := []string{"optional"}
+	labels := make([]string, len(parameters))
+	width := 0
+	for i, p := range parameters {
+		label := "--" + p.flagName()
+		if short := p.shortName(); short != "" {
+			label = "-" + short + ", " + label
+		}
+		if kind := p.paramType(); kind != "bool" {
+			label += " <" + kind + ">"
+		}
+		labels[i] = label
+		width = max(width, utf8.RuneCountInString(label))
+	}
+	for i, p := range parameters {
+		var attrs []string
 		if p.Required {
-			attrs[0] = "required"
+			attrs = append(attrs, "required")
 		}
 		if p.isRepeatable() {
 			attrs = append(attrs, "repeatable")
 		}
-		flagLabel := "--" + p.flagName()
-		if s := p.shortName(); s != "" {
-			flagLabel = "-" + s + ", " + flagLabel
+		desc := cleanHelpText(p.Description)
+		if len(attrs) != 0 {
+			desc = strings.TrimSpace("(" + strings.Join(attrs, ", ") + ") " + desc)
 		}
-		fmt.Fprintf(w, "\n%s%s <%s> (%s)", indent, flagLabel, p.paramType(), strings.Join(attrs, ", "))
-		if p.Description != "" {
-			fmt.Fprintf(w, ": %s", p.Description)
+		if desc == "" {
+			fmt.Fprintln(w, indent+labels[i])
+		} else {
+			continuation := indent + strings.Repeat(" ", width+2)
+			if width+len(indent) > 40 {
+				fmt.Fprintln(w, indent+labels[i])
+				continuation = indent + "  "
+				fmt.Fprintln(w, continuation+wrapHelpText(desc, continuation, 80-len(continuation)))
+			} else {
+				fmt.Fprintf(w, "%s%-*s  %s\n", indent, width, labels[i], wrapHelpText(desc, continuation, 80-len(continuation)))
+			}
 		}
-		fmt.Fprintln(w)
 		if p.Default != "" {
-			fmt.Fprintf(w, "%s  default: %s\n", indent, p.Default)
+			fmt.Fprintf(w, "%s  default: %s\n", indent, strings.TrimSpace(p.Default))
 		}
 		if vals := p.allowedValues(); len(vals) != 0 {
 			fmt.Fprintf(w, "%s  choices: %s\n", indent, strings.Join(vals, ", "))
 		}
 		if p.Source != "" {
-			fmt.Fprintf(w, "%s  choices from: %s\n", indent, p.Source)
+			fmt.Fprintf(w, "%s  from: %s\n", indent, strings.TrimSpace(p.Source))
 		}
 		if p.Free {
 			fmt.Fprintf(w, "%s  other values are accepted\n", indent)
 		}
 	}
+}
+
+// wrapHelpText wraps prose lines and preserves explicit line breaks and indentation.
+func wrapHelpText(text, indent string, width int) string {
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if utf8.RuneCountInString(line) <= width || strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			lines = append(lines, line)
+			continue
+		}
+		var row string
+		for _, word := range strings.Fields(line) {
+			if row != "" && utf8.RuneCountInString(row)+1+utf8.RuneCountInString(word) > width {
+				lines = append(lines, row)
+				row = ""
+			}
+			if row != "" {
+				row += " "
+			}
+			row += word
+		}
+		lines = append(lines, row)
+	}
+	return strings.Join(lines, "\n"+indent)
+}
+
+func cleanHelpText(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	var clean []string
+	for _, line := range lines {
+		line = strings.TrimRightFunc(line, unicode.IsSpace)
+		if line != "" || len(clean) > 0 && clean[len(clean)-1] != "" {
+			clean = append(clean, line)
+		}
+	}
+	return strings.Join(clean, "\n")
+}
+
+func writeHelpText(w io.Writer, text string) error {
+	_, err := io.WriteString(w, cleanHelpText(text)+"\n")
+	return err
 }
 
 // Help writes the default help: the bin's own commands separated by
@@ -151,32 +251,15 @@ func namespaceOf(e *Entry) string {
 }
 
 func (a *App) help(w io.Writer, all bool) {
-	defer func() {
-		if a.merge != nil && a.merge.passThrough {
-			fmt.Fprintf(w, "\nOther words run %s (%s).\n", a.merge.name, a.merge.path)
-		}
-		hasGroups := a.invocation != ""
-		for _, e := range a.Catalog().Entries {
-			hasGroups = hasGroups || e.Command != nil && e.Command.Children != nil
-		}
-		if hasGroups {
-			fmt.Fprintf(w, "\nRun '%s COMMAND --help' for command details.\n", a.helpName())
-		}
-		if all {
-			a.helpNotes(w)
-			return
-		}
-		a.helpNotesBrief(w)
-	}()
-	fmt.Fprintf(w, "usage: %s COMMAND [ARGS...]\n\n", a.helpName())
-	entries := a.Catalog().Entries
-	var human, machine, heads []*Entry
+	var out strings.Builder
+	fmt.Fprintln(&out, a.notes(all))
+	var human, machine, builtins, heads []*Entry
 	members := map[string]int{}
 	var order []string
+	entries := a.Catalog().Entries
 	for _, e := range entries {
-		ns := namespaceOf(e)
 		if !all {
-			if ns != "" {
+			if ns := namespaceOf(e); ns != "" {
 				if !slices.Contains(order, ns) {
 					order = append(order, ns)
 				}
@@ -192,30 +275,48 @@ func (a *App) help(w io.Writer, all bool) {
 				continue
 			}
 		}
-		if e.Audience == AudienceMachine {
+		switch {
+		case e.Command != nil && e.Command.builtin:
+			builtins = append(builtins, e)
+		case e.Audience == AudienceMachine:
 			machine = append(machine, e)
-		} else {
+		default:
 			human = append(human, e)
 		}
 	}
-	list := func(entries []*Entry) { a.list(w, entries, all) }
-	lines := a.namespaceLines(order, heads, members)
-	if len(machine) == 0 {
-		fmt.Fprintln(w, "commands:")
-		list(human)
-		a.writeNamespaces(w, lines)
-		return
+	if len(builtins) != 0 {
+		if all {
+			fmt.Fprintln(&out, "\nBuiltins:")
+			a.list(&out, builtins, true, false)
+		} else {
+			names := make([]string, 0, len(builtins))
+			for _, e := range builtins {
+				names = append(names, e.Name)
+			}
+			fmt.Fprintf(&out, "\nBuiltins: %s\n", strings.Join(names, ", "))
+		}
 	}
+	if len(machine) != 0 {
+		fmt.Fprintln(&out, "\nMachine commands:")
+		a.list(&out, machine, all, !all)
+	}
+	a.writeNamespaces(&out, a.namespaceLines(order, heads, members))
 	if len(human) != 0 {
-		fmt.Fprintln(w, "Human commands:")
-		list(human)
-		a.writeNamespaces(w, lines)
-		fmt.Fprintln(w)
-	} else {
-		a.writeNamespaces(w, lines)
+		fmt.Fprintln(&out, "\nCommands:")
+		a.list(&out, human, all, !all && a.merge == nil)
 	}
-	fmt.Fprintln(w, "Machine commands (JSON / JSON Lines):")
-	list(machine)
+	if a.merge != nil && a.merge.passThrough {
+		fmt.Fprintf(&out, "\nOther words run %s (%s).\n", a.merge.name, a.merge.path)
+	}
+	fmt.Fprintf(&out, "\nUsage: %s <command> [args...]\n", a.helpName())
+	if len(entries) != 0 {
+		fmt.Fprintf(&out, "Next: '%s <command> --help'", a.helpName())
+		if tutorial := a.tutorialCommand(); tutorial != "" {
+			fmt.Fprintf(&out, " · '%s [command]'", tutorial)
+		}
+		fmt.Fprintln(&out)
+	}
+	_ = writeHelpText(w, out.String())
 }
 
 type namespaceLine struct{ names, summary string }
@@ -264,11 +365,10 @@ func (a *App) writeNamespaces(w io.Writer, lines []namespaceLine) {
 
 // List writes entries grouped by optional category, with uncategorized
 // entries under Other. Without categories it keeps a flat listing.
-func (a *App) List(w io.Writer, entries []*Entry) { a.list(w, entries, true) }
+func (a *App) List(w io.Writer, entries []*Entry) { a.list(w, entries, true, false) }
 
-// list is List; claims says whether claims on a namespace member's name get
-// their lines (the others always do).
-func (a *App) list(w io.Writer, entries []*Entry, claims bool) {
+// list is List; claims includes namespace and builtin shadowed claims.
+func (a *App) list(w io.Writer, entries []*Entry, claims, compact bool) {
 	categorized := false
 	for _, e := range entries {
 		if e.Category != "" {
@@ -277,7 +377,7 @@ func (a *App) list(w io.Writer, entries []*Entry, claims bool) {
 		}
 	}
 	if !categorized {
-		a.listEntries(w, entries, claims)
+		a.listEntries(w, entries, claims, compact)
 		return
 	}
 	groups := map[string][]*Entry{}
@@ -295,20 +395,29 @@ func (a *App) list(w io.Writer, entries []*Entry, claims bool) {
 	sort.Strings(keys)
 	for _, category := range keys {
 		fmt.Fprintf(w, "\n%s:\n", category)
-		a.listEntries(w, groups[category], claims)
+		a.listEntries(w, groups[category], claims, compact)
 	}
 }
 
-func (a *App) listEntries(w io.Writer, entries []*Entry, claims bool) {
+func (a *App) listEntries(w io.Writer, entries []*Entry, claims, compact bool) {
 	names := make([]string, len(entries))
+	summaries := make([]string, len(entries))
 	nameW, sumW := 0, 0
 	for i, e := range entries {
 		names[i] = strings.Join(append([]string{e.Name}, e.Aliases...), ", ")
-		nameW = max(nameW, len(names[i]))
-		sumW = max(sumW, len(e.Summary))
+		summaries[i] = strings.Join(strings.Fields(e.Summary), " ")
+		nameW = max(nameW, utf8.RuneCountInString(names[i]))
+		sumW = max(sumW, utf8.RuneCountInString(summaries[i]))
 	}
 	for i, e := range entries {
-		line := fmt.Sprintf("  %-*s  %-10s  %-*s  %s", nameW, names[i], "("+string(e.Kind)+")", sumW, e.Summary, e.Source)
+		summary := summaries[i]
+		line := fmt.Sprintf("  %-*s  %-10s  %-*s  %s", nameW, names[i], "("+string(e.Kind)+")", sumW, summary, e.Source)
+		if compact {
+			if summary == "" && e.Kind == KindExternal {
+				summary = e.Source
+			}
+			line = fmt.Sprintf("  %-*s  %s", nameW, names[i], summary)
+		}
 		fmt.Fprintln(w, strings.TrimRight(line, " "))
 		for _, c := range e.Shadowed {
 			if !claims && a.claimIsNamespaced(c) {
@@ -324,11 +433,11 @@ func (a *App) listEntries(w io.Writer, entries []*Entry, claims bool) {
 			}
 			fmt.Fprintf(w, "  %-*s  %s %s %s\n", nameW, "", verb, label, c.Source)
 		}
-		if a.invocation != "" && e.Command != nil {
-			for line := range strings.Lines(e.Command.Details) {
+		if claims && a.invocation != "" {
+			for line := range strings.Lines(cleanHelpText(e.Details)) {
 				fmt.Fprintf(w, "    %s\n", strings.TrimSuffix(line, "\n"))
 			}
-			writeParameters(w, e.Command.Parameters, "    ")
+			writeParameters(w, e.Parameters, "    ")
 		}
 	}
 }

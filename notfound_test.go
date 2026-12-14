@@ -33,7 +33,7 @@ func TestNotFoundSuggestsAndPrintsUsage(t *testing.T) {
 		// A suggestion and a pointer to --help, else the level's help.
 		want := `mtm: command "` + tc.word + `" not found` + "\n" + tc.suggest + "(mtm --help lists every command)\n"
 		if tc.suggest == "" {
-			want = `mtm: command "` + tc.word + `" not found` + "\n\nusage: mtm COMMAND [ARGS...]\n"
+			want = `mtm: command "` + tc.word + `" not found` + "\n\nCommands:\n"
 		}
 		if !strings.HasPrefix(errOut.String(), want) || strings.Contains(errOut.String(), "work items") == (tc.suggest != "") {
 			t.Fatalf("%s:\n%s\nwant prefix:\n%s", tc.word, errOut, want)
@@ -88,7 +88,7 @@ func TestGroupSubcommandNotFound(t *testing.T) {
 	app.Args = []string{"task", "frob"}
 	err := app.Run(context.Background())
 	e := errOut.String()
-	if ExitCode(err) != 1 || out.Len() != 0 || !strings.HasPrefix(e, "mtm task: subcommand \"frob\" not found\n\nusage: mtm task COMMAND") ||
+	if ExitCode(err) != 1 || out.Len() != 0 || !strings.HasPrefix(e, "mtm task: subcommand \"frob\" not found\n\nCommands:") ||
 		!strings.Contains(e, "list tasks") || !strings.Contains(e, "launch a task") {
 		t.Fatalf("%v\n%s", err, e)
 	}
